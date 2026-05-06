@@ -5,6 +5,9 @@ import { useChallenges } from '../hooks/useChallenges.js';
 import { pb } from '../lib/pb.js';
 import { AnnouncementsSection } from '../components/AnnouncementsSection.jsx';
 import { ProfileModal } from '../components/ProfileModal.jsx';
+import { TitleBadge } from '../components/TitleBadge.jsx';
+import { EcmAdvisory } from '../components/EcmAdvisory.jsx';
+import partsDb from '../data/parts_db.json';
 
 const MODE_COLOR = {
   open:      '#4caf50',
@@ -20,7 +23,12 @@ export function LeaderboardPage() {
   const [challengeError, setChallengeError] = useState('');
   const [sendingTo, setSendingTo] = useState(null);
   const [announcements, setAnnouncements] = useState([]);
-  const [profileModal, setProfileModal] = useState(null); // { acName, existingProfile }
+  const [profileModal, setProfileModal] = useState(null);
+
+  // Titles: keyed by user_id → best title (first in awarded_at desc order)
+  const [titlesMap, setTitlesMap] = useState({});
+  // EQS/MEQ: keyed by loadout id → { avgEqs, avgMeq }
+  const [statsMap,  setStatsMap]  = useState({});
 
   // Build ranked rows: exclude banned ACs and those in closed mode.
   // Sort primary: score desc, secondary: rating desc, tertiary: wins desc.
@@ -51,6 +59,48 @@ export function LeaderboardPage() {
     fetch();
     pb.collection('announcements').subscribe('*', fetch);
     return () => pb.collection('announcements').unsubscribe('*');
+  }, []);
+
+  // Fetch all titles and index by user_id (pilot_id on the record)
+  useEffect(() => {
+    pb.collection('season_titles').getFullList({ sort: '-awarded_at', requestKey: null })
+      .then(list => {
+        const map = {};
+        for (const t of list) {
+          if (!map[t.pilot_id]) map[t.pilot_id] = t; // best (most recent)
+        }
+        setTitlesMap(map);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Fetch completed match EQS/MEQ averages per loadout
+  useEffect(() => {
+    pb.collection('matches').getFullList({
+      filter: `status = 'completed'`,
+      fields: 'challenger_loadout,defender_loadout,eqs_score,meq_score',
+      requestKey: null,
+    }).then(list => {
+      const acc = {}; // loadout_id → { sumEqs, sumMeq, count }
+      for (const m of list) {
+        if (m.eqs_score == null) continue;
+        for (const lid of [m.challenger_loadout, m.defender_loadout]) {
+          if (!lid) continue;
+          if (!acc[lid]) acc[lid] = { sumEqs: 0, sumMeq: 0, count: 0 };
+          acc[lid].sumEqs += m.eqs_score ?? 0;
+          acc[lid].sumMeq += m.meq_score ?? 0;
+          acc[lid].count++;
+        }
+      }
+      const result = {};
+      for (const [id, v] of Object.entries(acc)) {
+        result[id] = {
+          avgEqs: +(v.sumEqs / v.count).toFixed(1),
+          avgMeq: +(v.sumMeq / v.count).toFixed(3),
+        };
+      }
+      setStatsMap(result);
+    }).catch(() => {});
   }, []);
 
   // Find my best eligible challenger for a given defender rank index.
@@ -105,8 +155,10 @@ export function LeaderboardPage() {
             <span style={cellStyle(2, 'var(--c-dark-silver)', 'center')}>D</span>
             <span style={cellStyle(3, 'var(--c-dark-silver)', 'center')}>PTS</span>
             <span style={cellStyle(4, 'var(--c-dark-silver)', 'center')}>RATING</span>
+            <span style={cellStyle(3, 'var(--c-dark-silver)', 'center')}>EQS</span>
+            <span style={cellStyle(3, 'var(--c-dark-silver)', 'center')}>MEQ</span>
             <span style={cellStyle(3, 'var(--c-dark-silver)', 'center')}>MODE</span>
-            <span style={cellStyle(4, 'var(--c-dark-silver)', 'center')}></span>
+            <span style={cellStyle(5, 'var(--c-dark-silver)', 'center')}></span>
           </div>
 
           {rows.map((l, idx) => {
@@ -115,6 +167,8 @@ export function LeaderboardPage() {
             const rating  = Math.round(l.rating ?? 1500);
             const rd      = Math.round(l.rating_deviation ?? 350);
             const isOwnEntry = user && l.user_id === user.id;
+            const pilotTitle = titlesMap[l.user_id];
+            const s = statsMap[l.id];
 
             // Challenge button state for this row.
             const hasEligibleChallenger = !isOwnEntry && !!myChallenger(idx);
@@ -147,6 +201,11 @@ export function LeaderboardPage() {
                   >
                     {truncate(handle, 14)}
                   </button>
+                  {pilotTitle && (
+                    <span style={{ marginLeft: '0.3rem' }}>
+                      <TitleBadge rank={pilotTitle.rank} label={pilotTitle.title_label || pilotTitle.title_key} small />
+                    </span>
+                  )}
                 </span>
                 <span style={cellStyle(5, 'var(--c-dark-silver)')} title={l.ac_name}>{truncate(l.ac_name || l.profile || '—', 12)}</span>
                 <span style={cellStyle(3, 'var(--c-battery-blue)')}>{truncate((l.team || 'ULGND').toUpperCase(), 8)}</span>
@@ -158,10 +217,16 @@ export function LeaderboardPage() {
                   <span style={{ color: 'var(--c-white)' }}>{rating}</span>
                   <span style={{ fontSize: '0.45rem', color: 'var(--c-slate-black)', marginLeft: '2px' }}>±{rd}</span>
                 </span>
+                <span style={cellStyle(3, 'var(--c-battery-blue)', 'center')}>
+                  {s ? s.avgEqs : '—'}
+                </span>
+                <span style={cellStyle(3, 'var(--c-dark-silver)', 'center')}>
+                  {s ? s.avgMeq : '—'}
+                </span>
                 <span style={cellStyle(3, MODE_COLOR[mode] || 'var(--c-dark-silver)', 'center')}>
                   {mode.toUpperCase().slice(0, 4)}
                 </span>
-                <span style={cellStyle(4, 'var(--c-dark-silver)', 'center')}>
+                <span style={cellStyle(5, 'var(--c-dark-silver)', 'center')}>
                   {isOwnEntry && (
                     <span style={{ fontSize: '0.45rem', letterSpacing: '1px', color: 'var(--c-battery-blue)' }}>YOU</span>
                   )}
@@ -169,21 +234,27 @@ export function LeaderboardPage() {
                     <span style={{ fontSize: '0.45rem', letterSpacing: '1px', color: '#ff9800' }}>PENDING↗</span>
                   )}
                   {canShowChallenge && !isPending && (
-                    <button
-                      disabled={isSending}
-                      onClick={() => handleChallenge(l, idx)}
-                      style={{
-                        padding: '0.1rem 0.35rem', fontSize: '0.5rem', letterSpacing: '1px',
-                        cursor: isSending ? 'wait' : 'pointer',
-                        background: 'transparent',
-                        border: '1px solid #4caf50',
-                        color: isSending ? 'var(--c-dark-silver)' : '#4caf50',
-                        borderRadius: '2px',
-                        opacity: isSending ? 0.5 : 1,
-                      }}
-                    >
-                      {isSending ? '…' : 'CHALLENGE'}
-                    </button>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.2rem' }}>
+                      <button
+                        disabled={isSending}
+                        onClick={() => handleChallenge(l, idx)}
+                        style={{
+                          padding: '0.1rem 0.35rem', fontSize: '0.5rem', letterSpacing: '1px',
+                          cursor: isSending ? 'wait' : 'pointer',
+                          background: 'transparent',
+                          border: '1px solid #4caf50',
+                          color: isSending ? 'var(--c-dark-silver)' : '#4caf50',
+                          borderRadius: '2px',
+                          opacity: isSending ? 0.5 : 1,
+                        }}
+                      >
+                        {isSending ? '…' : 'CHALLENGE'}
+                      </button>
+                      {(() => {
+                        const cand = myChallenger(idx);
+                        return cand ? <EcmAdvisory loadouts={[cand.l]} partsDb={partsDb} compact /> : null;
+                      })()}
+                    </div>
                   )}
                 </span>
               </div>

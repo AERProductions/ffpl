@@ -4,6 +4,9 @@ import { pb } from '../lib/pb.js';
 import { useACLoadouts } from '../hooks/useLoadouts.js';
 import { BracketSection } from '../components/BracketSection.jsx';
 import { VodSection } from '../components/VodSection.jsx';
+import { EventModeSwitcher, EVENT_MODES } from '../components/EventModeSwitcher.jsx';
+import { StormWindowScheduler } from '../components/StormWindowScheduler.jsx';
+import { ARBITER_EMAIL } from '../lib/constants.js';
 
 const TYPE_COLOR = {
   tournament:  'var(--c-ice-blue)',
@@ -27,15 +30,17 @@ export function CalendarPage() {
   const [loading,  setLoading]  = useState(true);
 
   // Create-event form state (commissioner only)
-  const [showForm,    setShowForm]    = useState(false);
-  const [evTitle,     setEvTitle]     = useState('');
-  const [evDesc,      setEvDesc]      = useState('');
-  const [evType,      setEvType]      = useState('tournament');
-  const [evStartsAt,  setEvStartsAt]  = useState('');
-  const [evEndsAt,    setEvEndsAt]    = useState('');
-  const [evMaxSlots,  setEvMaxSlots]  = useState('');
-  const [formError,   setFormError]   = useState('');
-  const [formSaving,  setFormSaving]  = useState(false);
+  const [showForm,        setShowForm]        = useState(false);
+  const [evTitle,         setEvTitle]         = useState('');
+  const [evDesc,          setEvDesc]          = useState('');
+  const [evType,          setEvType]          = useState('tournament');
+  const [evMode,          setEvMode]          = useState('standard');
+  const [evStartsAt,      setEvStartsAt]      = useState('');
+  const [evEndsAt,        setEvEndsAt]        = useState('');
+  const [evMaxSlots,      setEvMaxSlots]      = useState('');
+  const [evStormWindows,  setEvStormWindows]  = useState([]);
+  const [formError,       setFormError]       = useState('');
+  const [formSaving,      setFormSaving]      = useState(false);
 
   async function fetchEvents() {
     try {
@@ -75,12 +80,15 @@ export function CalendarPage() {
         title:      evTitle.trim(),
         description:evDesc.trim(),
         type:       evType,
+        mode:       evMode,
         starts_at:  evStartsAt || null,
         ends_at:    evEndsAt   || null,
         max_slots:      evMaxSlots ? parseInt(evMaxSlots, 10) : null,
+        storm_windows:  evStormWindows.length ? JSON.stringify(evStormWindows) : null,
         commissioner_id: user?.id ?? '',
       });
       setEvTitle(''); setEvDesc(''); setEvStartsAt(''); setEvEndsAt(''); setEvMaxSlots('');
+      setEvMode('standard'); setEvStormWindows([]);
       setShowForm(false);
     } catch (err) {
       setFormError(err.message || 'Failed to create event.');
@@ -129,6 +137,9 @@ export function CalendarPage() {
               <option value="announcement">ANNOUNCEMENT</option>
             </select>
           </CalFormRow>
+          <div style={{ paddingLeft: '5.5rem' }}>
+            <EventModeSwitcher value={evMode} onChange={setEvMode} />
+          </div>
           <CalFormRow label="STARTS">
             <input type="datetime-local" value={evStartsAt} onChange={e => setEvStartsAt(e.target.value)} style={calInputStyle} />
           </CalFormRow>
@@ -138,6 +149,9 @@ export function CalendarPage() {
           <CalFormRow label="MAX SLOTS">
             <input type="number" min="2" max="256" value={evMaxSlots} onChange={e => setEvMaxSlots(e.target.value)} style={{ ...calInputStyle, width: '6rem' }} placeholder="—" />
           </CalFormRow>
+          <div style={{ paddingLeft: '5.5rem' }}>
+            <StormWindowScheduler windows={evStormWindows} onChange={setEvStormWindows} />
+          </div>
           <CalFormRow label="DESCRIPTION">
             <textarea value={evDesc} onChange={e => setEvDesc(e.target.value)} maxLength={500} rows={2} style={{ ...calInputStyle, resize: 'vertical', fontFamily: 'inherit' }} placeholder="Optional details..." />
           </CalFormRow>
@@ -186,6 +200,11 @@ function EventRow({ ev, dimmed = false }) {
   const isLive = ev.starts_at && ev.ends_at
     && new Date() >= new Date(ev.starts_at) && new Date() < new Date(ev.ends_at);
 
+  const modeInfo  = EVENT_MODES.find(m => m.value === ev.mode);
+  const stormWins = (() => {
+    try { return JSON.parse(ev.storm_windows || 'null') || []; } catch { return []; }
+  })();
+
   return (
     <div style={{
       display: 'flex', alignItems: 'flex-start', gap: '0.75rem',
@@ -209,13 +228,25 @@ function EventRow({ ev, dimmed = false }) {
           {isLive && (
             <span style={{ fontSize: '0.4rem', letterSpacing: '2px', color: '#4caf50', border: '1px solid #4caf50', borderRadius: '2px', padding: '0.05rem 0.2rem' }}>LIVE</span>
           )}
-          {ev.max_slots && (
-            <span style={{ fontSize: '0.4rem', letterSpacing: '1px', color: 'var(--c-dark-silver)' }}>{ev.max_slots} SLOTS</span>
-          )}
+              {modeInfo && modeInfo.value !== 'standard' && (
+                <span style={{ fontSize: '0.38rem', letterSpacing: '2px', color: modeInfo.color, border: `1px solid ${modeInfo.color}`, borderRadius: '2px', padding: '0.05rem 0.2rem' }}>
+                  {modeInfo.glyph} {modeInfo.label}
+                </span>
+              )}
+              {stormWins.length > 0 && (
+                <span style={{ fontSize: '0.38rem', letterSpacing: '1px', color: 'var(--c-ice-blue)', border: '1px solid var(--c-ice-blue)', borderRadius: '2px', padding: '0.05rem 0.2rem' }}>
+                  ⚡ {stormWins.length} STORM{stormWins.length !== 1 ? 'S' : ''}
+                </span>
+              )}
         </div>
         {ev.description && (
-          <div style={{ fontSize: '0.5rem', color: 'var(--c-dark-silver)', letterSpacing: '0.5px', marginTop: '0.15rem', whiteSpace: 'pre-wrap' }}>
+          <div style={{ fontSize: '0.5rem', color: 'var(--c-dark-silver)', marginTop: '0.15rem', letterSpacing: '0.5px' }}>
             {ev.description}
+          </div>
+        )}
+        {ev.type === 'tournament' && (
+          <div style={{ fontSize: '0.4rem', color: 'var(--c-slate-black)', marginTop: '0.2rem', letterSpacing: '0.5px' }}>
+            Disputes &amp; inquiries: <a href={`mailto:${ARBITER_EMAIL}`} style={{ color: 'var(--c-dark-silver)', textDecoration: 'none' }}>{ARBITER_EMAIL}</a>
           </div>
         )}
       </div>

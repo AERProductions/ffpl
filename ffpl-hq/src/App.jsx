@@ -267,7 +267,8 @@ function App() {
           
           <div style={{ marginTop: 'auto', fontSize: '0.75rem', color: 'var(--c-dark-silver)', letterSpacing: '1px' }}>
             SYS.VER // 2.0.26<br/>
-            LEGAL // VOLUNTARY SUPPORT DB
+            LEGAL // VOLUNTARY SUPPORT DB<br/>
+            ARBITER // <a href="mailto:arbiter@ffpl.com" style={{ color: 'var(--c-battery-blue)', textDecoration: 'none' }}>arbiter@ffpl.com</a>
           </div>
         </section>
 

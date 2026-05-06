@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { pb } from '../lib/pb.js';
+import { TitleList } from '../components/TitleBadge.jsx';
+import { EventHoldingsLog } from '../components/EventHoldingsLog.jsx';
+import { usePrizePool } from '../hooks/usePrizePool.js';
+import { formatShors } from '../lib/shors.js';
 
 const CHALLENGE_MODES = ['open', 'vacation', 'closed', 'ascending', 'descending'];
 
@@ -13,12 +17,21 @@ const MODE_LABEL = {
 };
 
 export function ProfilePage() {
-  const { user } = useOutletContext();
+  const { user, isCommissioner } = useOutletContext();
   const [profile, setProfile]       = useState(null);
   const [loadout, setLoadout]       = useState(null);
   const [loading, setLoading]       = useState(true);
   const [saving,  setSaving]        = useState(false);
   const [saveMsg, setSaveMsg]       = useState('');
+
+  // Pilot titles + antipad flag count
+  const [titles,       setTitles]       = useState([]);
+  const [flagCount,    setFlagCount]    = useState(0);
+
+  // Prize pool rewards + claim state
+  const { rewards, loading: rewardsLoading, claimMsg, submitClaimAddress } = usePrizePool(user?.id ?? null);
+  const [claimInputs, setClaimInputs] = useState({}); // rewardId → wallet address string
+  const [claimBusy,   setClaimBusy]   = useState(null); // rewardId currently submitting
 
   // Editable fields
   const [handle,        setHandle]        = useState('');
@@ -53,6 +66,22 @@ export function ProfilePage() {
             setMode(p.challenge_mode || 'open');
             setVacationUntil(p.vacation_until ? p.vacation_until.slice(0, 10) : '');
             setReplayPublic(p.replay_visibility !== 'private');
+          }
+
+          // Load pilot titles
+          pb.collection('season_titles').getFullList({
+            filter: `pilot_id = '${user.id}'`,
+            sort:   '-awarded_at',
+            requestKey: null,
+          }).then(setTitles).catch(() => {});
+
+          // Antipad flag count (commissioners only — avoid leaking to pilots)
+          if (l) {
+            pb.collection('antipad_flags').getFullList({
+              filter: `match_id != '' && involved_pilots ~ '${l.id}'`,
+              fields: 'id',
+              requestKey: null,
+            }).then(flags => setFlagCount(flags.length)).catch(() => {});
           }
         }
       } catch (err) {
@@ -137,7 +166,7 @@ export function ProfilePage() {
         display: 'flex', gap: '1rem', marginBottom: '1.25rem',
         padding: '0.5rem 0.75rem',
         background: 'rgba(255,255,255,0.03)', borderRadius: '3px',
-        fontSize: '0.6rem', letterSpacing: '2px',
+        fontSize: '0.6rem', letterSpacing: '2px', flexWrap: 'wrap',
       }}>
         <StatChip label="AC" value={loadout.ac_name || '—'} color="var(--c-white)" />
         <StatChip label="TEAM" value={(loadout.team || '—').toUpperCase()} color="var(--c-battery-blue)" />
@@ -145,6 +174,87 @@ export function ProfilePage() {
         <StatChip label="W/L/D" value={`${wins}/${losses}/${draws}`} color="#4caf50" />
         <StatChip label="PTS" value={score} color="var(--c-ice-blue)" />
         <StatChip label="REGION" value={loadout.region || '—'} color="var(--c-dark-silver)" />
+        {isCommissioner && flagCount > 0 && (
+          <StatChip label="ANTIPAD FLAGS" value={flagCount} color="var(--c-cherry-red)" />
+        )}
+      </div>
+
+      {/* Pilot titles row */}
+      {titles.length > 0 && (
+        <div style={{ marginBottom: '1rem' }}>
+          <TitleList titles={titles} />
+        </div>
+      )}
+
+      {/* Holdings log */}
+      {loadout && (
+        <div style={{ marginBottom: '1.25rem', padding: '0.5rem 0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: 3 }}>
+          <EventHoldingsLog eventId={null} contextFilter={null} pilotId={user.id} />
+        </div>
+      )}
+
+      {/* My Rewards */}
+      <div style={{ marginBottom: '1.25rem', padding: '0.5rem 0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: 3 }}>
+        <div style={{ fontSize: '0.45rem', letterSpacing: '2px', color: 'var(--c-dark-silver)', marginBottom: '0.5rem' }}>◈ MY REWARDS</div>
+        {rewardsLoading ? (
+          <p style={{ fontSize: '0.55rem', color: 'var(--c-dark-silver)', letterSpacing: '1px' }}>Loading...</p>
+        ) : rewards.length === 0 ? (
+          <p style={{ fontSize: '0.55rem', color: 'var(--c-slate-black)', letterSpacing: '1px' }}>No rewards earned yet.</p>
+        ) : (
+          rewards.map(r => (
+            <div key={r.id} style={{
+              display: 'flex', flexDirection: 'column', gap: '0.3rem',
+              padding: '0.4rem 0.5rem', marginBottom: '0.4rem',
+              background: 'rgba(255,255,255,0.03)', borderRadius: 3,
+              fontSize: '0.55rem', letterSpacing: '1px',
+            }}>
+              <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={{ color: 'var(--c-ice-blue)', fontWeight: 'bold' }}>{formatShors(r.value_quanta)}</span>
+                <span style={{ color: 'var(--c-dark-silver)' }}>{(r.type || '').toUpperCase()}</span>
+                {r.tx_hash ? (
+                  <span style={{ color: '#4caf50', fontSize: '0.45rem' }}>✓ DISBURSED</span>
+                ) : r.claim_address ? (
+                  <span style={{ color: '#ff9800', fontSize: '0.45rem' }}>⏳ PENDING DISBURSE</span>
+                ) : (
+                  <span style={{ color: 'var(--c-cherry-red)', fontSize: '0.45rem' }}>⚠ CLAIM ADDRESS NEEDED</span>
+                )}
+              </div>
+              {!r.tx_hash && (
+                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    placeholder="Your QRL wallet address..."
+                    maxLength={255}
+                    value={claimInputs[r.id] ?? r.claim_address ?? ''}
+                    onChange={e => setClaimInputs(prev => ({ ...prev, [r.id]: e.target.value }))}
+                    style={{ ...inputStyle, flex: 1, fontSize: '0.5rem' }}
+                  />
+                  <button
+                    disabled={claimBusy === r.id}
+                    onClick={async () => {
+                      setClaimBusy(r.id);
+                      try { await submitClaimAddress(r.id, claimInputs[r.id] ?? ''); }
+                      catch { /* claimMsg set by hook */ }
+                      finally { setClaimBusy(null); }
+                    }}
+                    className="btn-quantum"
+                    style={{ fontSize: '0.45rem', padding: '0.15rem 0.5rem', opacity: claimBusy === r.id ? 0.5 : 1, cursor: claimBusy === r.id ? 'wait' : 'pointer' }}
+                  >
+                    {claimBusy === r.id ? '…' : 'SUBMIT'}
+                  </button>
+                </div>
+              )}
+            </div>
+          ))
+        )}
+        {claimMsg && (
+          <div style={{
+            padding: '0.3rem 0.6rem', borderRadius: 3, fontSize: '0.5rem', letterSpacing: '1px', marginTop: '0.3rem',
+            color: claimMsg.startsWith('ERROR') ? 'var(--c-cherry-red)' : '#4caf50',
+            background: claimMsg.startsWith('ERROR') ? 'rgba(220,50,50,0.1)' : 'rgba(76,175,80,0.1)',
+            border: `1px solid ${claimMsg.startsWith('ERROR') ? 'var(--c-cherry-red)' : '#4caf50'}`,
+          }}>{claimMsg}</div>
+        )}
       </div>
 
       {/* Edit form */}
