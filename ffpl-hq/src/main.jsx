@@ -9,6 +9,7 @@ import { CalendarPage } from './pages/CalendarPage.jsx'
 import { ProfilePage } from './pages/ProfilePage.jsx'
 import { CommissionerPage } from './pages/CommissionerPage.jsx'
 import { AdminPage } from './pages/AdminPage.jsx'
+import { SponsorsPage } from './pages/SponsorsPage.jsx'
 
 const router = createHashRouter([
   {
@@ -21,6 +22,7 @@ const router = createHashRouter([
       { path: 'profile', element: <ProfilePage /> },
       { path: 'commissioner', element: <CommissionerPage /> },
       { path: 'admin', element: <AdminPage /> },
+      { path: 'sponsors', element: <SponsorsPage /> },
     ],
   },
 ])

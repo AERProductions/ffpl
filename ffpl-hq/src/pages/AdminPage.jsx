@@ -24,6 +24,7 @@ export function AdminPage() {
 
       <CommissionerManagerPanel />
       <SpectatorPanel />
+      <MarketplacePanel />
       <DatabasePanel />
     </section>
   );
@@ -163,6 +164,85 @@ function DatabasePanel() {
         </div>
       ) : (
         <p style={{ fontSize: '0.65rem', color: 'var(--c-dark-silver)', letterSpacing: '1px', margin: 0 }}>QUERYING...</p>
+      )}
+    </div>
+  );
+}
+
+// ─── Marketplace Overview ─────────────────────────────────────────────────────
+
+function MarketplacePanel() {
+  const [listings, setListings] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    async function loadListings() {
+      try {
+        const records = await pb.collection('marketplace_listings').getFullList({
+          sort: '-created',
+          requestKey: null,
+        });
+        setListings(records);
+      } catch (err) {
+        console.error('[MarketplacePanel] load error:', err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadListings();
+  }, []);
+
+  const statusColor = (status) => {
+    switch (status) {
+      case 'active': return '#22c55e';
+      case 'sold': return 'var(--c-cherry-red)';
+      case 'cancelled': return 'var(--c-dark-silver)';
+      default: return 'var(--c-dark-silver)';
+    }
+  };
+
+  return (
+    <div style={{ padding: '1rem', background: 'rgba(0,0,0,0.4)', border: '1px solid var(--c-slate-black)', borderRadius: '4px' }}>
+      <div style={{ fontSize: '0.6rem', letterSpacing: '3px', color: 'var(--c-cherry-red)', marginBottom: '0.75rem' }}>
+        MARKETPLACE LISTINGS
+      </div>
+      {loading ? (
+        <p style={{ fontSize: '0.65rem', color: 'var(--c-dark-silver)', letterSpacing: '1px', margin: 0 }}>LOADING...</p>
+      ) : listings.length === 0 ? (
+        <p style={{ fontSize: '0.65rem', color: 'var(--c-slate-black)', letterSpacing: '1px', margin: 0 }}>No listings.</p>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+          {listings.map(listing => (
+            <div key={listing.id} style={{
+              padding: '0.4rem 0.6rem',
+              background: 'rgba(255,255,255,0.03)',
+              borderRadius: '3px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.2rem',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: 'var(--c-ice-blue)', fontWeight: 'bold', fontSize: '0.65rem' }}>
+                  {listing.title || 'Untitled'}
+                </span>
+                <span style={{ color: statusColor(listing.status), fontSize: '0.55rem', textTransform: 'uppercase' }}>
+                  {listing.status}
+                </span>
+              </div>
+              <div style={{ color: 'var(--c-dark-silver)', fontSize: '0.55rem' }}>
+                Seller: {listing.seller_id}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: 'var(--c-white)', fontSize: '0.55rem' }}>
+                  {listing.price_shors} CHIPS
+                </span>
+                <span style={{ color: 'var(--c-dark-silver)', fontSize: '0.45rem' }}>
+                  {new Date(listing.created).toLocaleDateString()}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

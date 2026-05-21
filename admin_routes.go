@@ -24,6 +24,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 )
 
 func registerAdminRoutes(mux *http.ServeMux) {
@@ -34,6 +35,11 @@ func registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/admin/commissioners", handleAdminCommissioners)
 	mux.HandleFunc("/admin/commissioners/", handleAdminCommissionersSub)
 	mux.HandleFunc("/admin/ratings/recalculate", handleAdminRatingsRecalculate)
+
+	// Sponsorship management routes.
+	mux.HandleFunc("/admin/sponsor/apply", handleAdminSponsorApply)
+	mux.HandleFunc("/admin/sponsor/pending", handleAdminSponsorPending)
+	mux.HandleFunc("/admin/sponsor/", handleAdminSponsorSub)
 }
 
 // ─── GET/POST /admin/events ───────────────────────────────────────────────────
@@ -490,4 +496,149 @@ func resetAllRatings() {
 		pbPatch(pbLoadoutsBase+"/"+item.ID, defaults)
 	}
 	log.Printf("[Admin] Reset ratings for %d loadouts", len(result.Items))
+}
+
+// ─── POST /admin/sponsor/apply — create sponsorship application ─────────────
+
+func handleAdminSponsorApply(w http.ResponseWriter, r *http.Request) {
+	if err := requireAdmin(r); err != nil {
+		writeAuthError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 4<<10))
+	defer r.Body.Close()
+
+	var req struct {
+		PilotID string `json:"pilot_id"`
+		Tier    string `json:"tier"` // bronze|silver|gold|platinum
+	}
+	if err := json.Unmarshal(body, &req); err != nil || req.PilotID == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "pilot_id required"})
+		return
+	}
+	if req.Tier == "" {
+		req.Tier = "bronze"
+	}
+
+	// Create sponsorship application record.
+	payload, _ := json.Marshal(map[string]interface{}{
+		"pilot_id": req.PilotID,
+		"tier":     req.Tier,
+		"status":   "pending",
+		"reason":   "",
+	})
+	resp, err := pbHTTP.Post(
+		pbHost()+"/api/collections/sponsorship_applications/records",
+		"application/json", bytes.NewBuffer(payload))
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	w.WriteHeader(resp.StatusCode)
+	io.Copy(w, resp.Body)
+}
+
+// ─── GET /admin/sponsor/pending — list pending sponsorship applications ────
+
+func handleAdminSponsorPending(w http.ResponseWriter, r *http.Request) {
+	if err := requireAdmin(r); err != nil {
+		writeAuthError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+
+	url := fmt.Sprintf(`%s/api/collections/sponsorship_applications/records?filter=status="pending"&sort=-created&perPage=100`,
+		pbHost())
+	resp, err := pbHTTP.Get(url)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	io.Copy(w, resp.Body)
+}
+
+// ─── PATCH /admin/sponsor/{appId} — approve or reject application ───────────
+
+func handleAdminSponsorSub(w http.ResponseWriter, r *http.Request) {
+	if err := requireAdmin(r); err != nil {
+		writeAuthError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+
+	appID := strings.TrimPrefix(r.URL.Path, "/admin/sponsor/")
+	if appID == "" {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+
+	if r.Method != http.MethodPatch {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 4<<10))
+	defer r.Body.Close()
+
+	var req struct {
+		Status string `json:"status"` // approved|rejected
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil || (req.Status != "approved" && req.Status != "rejected") {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "status must be approved or rejected"})
+		return
+	}
+
+	// Update application status.
+	patch := map[string]interface{}{
+		"status":  req.Status,
+		"reason":  req.Reason,
+		"updated": time.Now().Format(time.RFC3339),
+	}
+	pbPatch(pbHost()+"/api/collections/sponsorship_applications/records/"+appID, patch)
+
+	// If approved, create badge record.
+	if req.Status == "approved" {
+		// Fetch application to get pilot_id and tier.
+		aResp, err := pbHTTP.Get(pbHost() + "/api/collections/sponsorship_applications/records/" + appID)
+		if err == nil {
+			defer aResp.Body.Close()
+			var app struct {
+				PilotID string `json:"pilot_id"`
+				Tier    string `json:"tier"`
+			}
+			if json.NewDecoder(aResp.Body).Decode(&app) == nil {
+				badgePayload, _ := json.Marshal(map[string]interface{}{
+					"pilot_id": app.PilotID,
+					"tier":     app.Tier,
+					"awarded":  time.Now().Format(time.RFC3339),
+				})
+				pbHTTP.Post(
+					pbHost()+"/api/collections/pilot_sponsor_badges/records",
+					"application/json", bytes.NewBuffer(badgePayload))
+			}
+		}
+	}
+
+	log.Printf("[Admin] Sponsorship application %s %s", appID, req.Status)
+	json.NewEncoder(w).Encode(map[string]string{
+		"application_id": appID,
+		"status":         req.Status,
+	})
 }

@@ -33,6 +33,16 @@ export function ProfilePage() {
   const [claimInputs, setClaimInputs] = useState({}); // rewardId → wallet address string
   const [claimBusy,   setClaimBusy]   = useState(null); // rewardId currently submitting
 
+  // Marketplace listings
+  const [listings, setListings] = useState([]);
+  const [showListForm, setShowListForm] = useState(false);
+  const [listForm, setListForm] = useState({ ref_id: '', listing_type: 'loadout', title: '', description: '', price_shors: '' });
+  const [listSaving, setListSaving] = useState(false);
+  const [listMsg, setListMsg] = useState('');
+
+  // Sponsorship badge
+  const [sponsorBadge, setSponsorBadge] = useState(null);
+
   // Editable fields
   const [handle,        setHandle]        = useState('');
   const [bio,           setBio]           = useState('');
@@ -83,6 +93,19 @@ export function ProfilePage() {
               requestKey: null,
             }).then(flags => setFlagCount(flags.length)).catch(() => {});
           }
+
+          // Load marketplace listings
+          pb.collection('marketplace_listings').getFullList({
+            filter: `seller_id = '${p.id}'`,
+            sort: '-created',
+            requestKey: null,
+          }).then(setListings).catch(() => {});
+
+          // Load sponsorship badge
+          pb.collection('pilot_sponsor_badges').getFullList({
+            filter: `pilot_id = '${p.id}'`,
+            requestKey: null,
+          }).then(badges => setSponsorBadge(badges[0] || null)).catch(() => {});
         }
       } catch (err) {
         console.error('[ProfilePage] load error:', err);
@@ -118,6 +141,37 @@ export function ProfilePage() {
       setSaveMsg('ERROR: ' + (err.message || 'save failed'));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleCreateListing(e) {
+    e.preventDefault();
+    if (!profile) return;
+    setListSaving(true);
+    setListMsg('');
+    try {
+      const data = {
+        seller_id: profile.id,
+        ref_id: listForm.ref_id,
+        listing_type: listForm.listing_type,
+        title: listForm.title,
+        description: listForm.description,
+        price_shors: parseInt(listForm.price_shors, 10),
+      };
+      await pb.collection('marketplace_listings').create(data);
+      setListMsg('LISTING CREATED.');
+      setShowListForm(false);
+      setListForm({ ref_id: '', listing_type: 'loadout', title: '', description: '', price_shors: '' });
+      // Reload listings
+      pb.collection('marketplace_listings').getFullList({
+        filter: `seller_id = '${profile.id}'`,
+        sort: '-created',
+        requestKey: null,
+      }).then(setListings).catch(() => {});
+    } catch (err) {
+      setListMsg('ERROR: ' + (err.message || 'create failed'));
+    } finally {
+      setListSaving(false);
     }
   }
 
@@ -185,6 +239,104 @@ export function ProfilePage() {
           <TitleList titles={titles} />
         </div>
       )}
+
+      {/* Sponsorship badge */}
+      {sponsorBadge && (
+        <div style={{
+          marginBottom: '1rem', padding: '0.5rem 0.75rem',
+          background: 'rgba(255,215,0,0.1)', border: '1px solid rgba(255,215,0,0.3)', borderRadius: 3,
+          display: 'flex', alignItems: 'center', gap: '0.5rem'
+        }}>
+          <span style={{ fontSize: '0.45rem', letterSpacing: '2px', color: 'rgba(255,215,0,0.8)' }}>◈ SPONSOR</span>
+          <span style={{ fontSize: '0.65rem', fontWeight: 'bold', color: 'rgba(255,215,0,1)', textTransform: 'uppercase' }}>
+            {sponsorBadge.tier}
+          </span>
+        </div>
+      )}
+
+      {/* Marketplace listings */}
+      <div style={{ marginBottom: '1.25rem', padding: '0.5rem 0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: 3 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+          <div style={{ fontSize: '0.45rem', letterSpacing: '2px', color: 'var(--c-dark-silver)' }}>◈ MY LISTINGS</div>
+          <button
+            onClick={() => setShowListForm(!showListForm)}
+            className="btn-quantum"
+            style={{ fontSize: '0.4rem', padding: '0.15rem 0.4rem' }}
+          >
+            {showListForm ? 'CANCEL' : '+ NEW LISTING'}
+          </button>
+        </div>
+
+        {showListForm && (
+          <form onSubmit={handleCreateListing} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '0.5rem', padding: '0.5rem', background: 'rgba(255,255,255,0.03)', borderRadius: 3 }}>
+            <input
+              type="text"
+              placeholder="Loadout ID (ref_id)..."
+              value={listForm.ref_id}
+              onChange={e => setListForm({ ...listForm, ref_id: e.target.value })}
+              style={inputStyle}
+            />
+            <input
+              type="text"
+              placeholder="Title..."
+              value={listForm.title}
+              onChange={e => setListForm({ ...listForm, title: e.target.value })}
+              style={inputStyle}
+            />
+            <textarea
+              placeholder="Description..."
+              value={listForm.description}
+              onChange={e => setListForm({ ...listForm, description: e.target.value })}
+              rows={2}
+              style={{ ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }}
+            />
+            <input
+              type="number"
+              placeholder="Price (CHIPS)..."
+              value={listForm.price_shors}
+              onChange={e => setListForm({ ...listForm, price_shors: e.target.value })}
+              style={inputStyle}
+            />
+            {listMsg && (
+              <div style={{
+                padding: '0.2rem 0.4rem', borderRadius: 2, fontSize: '0.45rem', letterSpacing: '1px',
+                color: listMsg.startsWith('ERROR') ? 'var(--c-cherry-red)' : '#4caf50',
+                background: listMsg.startsWith('ERROR') ? 'rgba(220,50,50,0.1)' : 'rgba(76,175,80,0.1)',
+              }}>{listMsg}</div>
+            )}
+            <button
+              type="submit"
+              disabled={listSaving}
+              className="btn-quantum"
+              style={{ fontSize: '0.45rem', padding: '0.2rem 0.5rem', opacity: listSaving ? 0.5 : 1, cursor: listSaving ? 'wait' : 'pointer' }}
+            >
+              {listSaving ? 'CREATING...' : 'CREATE LISTING'}
+            </button>
+          </form>
+        )}
+
+        {listings.length === 0 ? (
+          <p style={{ fontSize: '0.55rem', color: 'var(--c-slate-black)', letterSpacing: '1px' }}>No active listings.</p>
+        ) : (
+          listings.map(l => (
+            <div key={l.id} style={{
+              display: 'flex', flexDirection: 'column', gap: '0.2rem',
+              padding: '0.4rem 0.5rem', marginBottom: '0.4rem',
+              background: 'rgba(255,255,255,0.03)', borderRadius: 3,
+              fontSize: '0.55rem', letterSpacing: '1px',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ color: 'var(--c-ice-blue)', fontWeight: 'bold' }}>{formatShors(l.price_shors)} CHIPS</span>
+                <span style={{ color: l.status === 'active' ? '#4caf50' : 'var(--c-dark-silver)', fontSize: '0.45rem' }}>
+                  {l.status.toUpperCase()}
+                </span>
+              </div>
+              <div style={{ color: 'var(--c-white)' }}>{l.title || 'Untitled'}</div>
+              {l.description && <div style={{ color: 'var(--c-dark-silver)', fontSize: '0.5rem' }}>{l.description}</div>}
+            </div>
+          ))
+        )}
+      </div>
 
       {/* Holdings log */}
       {loadout && (
