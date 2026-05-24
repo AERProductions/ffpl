@@ -166,6 +166,9 @@ re_archive/
 # Archive dir (research/scan artifacts, old binaries)
 _archive/
 
+# Conversation backup / scratch notes (not source)
+bck/
+
 # Local dev shortcuts / workspace files
 *.lnk
 *.code-workspace

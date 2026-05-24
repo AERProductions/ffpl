@@ -49,6 +49,19 @@ func (a *App) ProcessSaveData(base64Data, userID string) ([]backend.ACLoadout, e
 		return nil, fmt.Errorf("failed to read embedded schema: %v", err)
 	}
 
+	// For development: also try reading from file system if embedded data doesn't have data_bin_layout
+	var testSchema map[string]interface{}
+	if json.Unmarshal(schemaBytes, &testSchema) == nil {
+		if _, ok := testSchema["ac_struct"].(map[string]interface{})["data_bin_layout"]; !ok {
+			fmt.Println("[FFPL] Embedded schema missing data_bin_layout, trying file system...")
+			fsBytes, fsErr := os.ReadFile("data/ac_memory_schema.json")
+			if fsErr == nil {
+				schemaBytes = fsBytes
+				fmt.Println("[FFPL] Using file system schema")
+			}
+		}
+	}
+
 	partsDbBytes, err := EmbeddedData.ReadFile("ffpl-hq/src/data/parts_db.json")
 	if err != nil {
 		return nil, fmt.Errorf("failed to read embedded parts_db: %v", err)

@@ -161,6 +161,7 @@ function App() {
         if (!httpResp.ok) throw new Error(json.error || `Parse server returned ${httpResp.status}`);
         res = json.loadouts ?? json;
       }
+      if (!res) res = [];
       setSyncResult({ count: res.length, loadouts: res });
       setSyncError('');
       if (res.length > 0) {

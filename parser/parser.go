@@ -13,6 +13,7 @@ package parser
 
 import (
 	"bytes"
+	"compress/zlib"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -72,12 +73,21 @@ type IdentifierSchema struct {
 	Length       int    `json:"length"`
 }
 
+// DataBinLayout holds static offsets for 190KB DATA.BIN extraction.
+type DataBinLayout struct {
+	Notes                string         `json:"notes"`
+	ACBaseOffsets        map[string]int `json:"ac_base_offsets"`
+	ACNameOffsetFromBase int            `json:"ac_name_offset_from_base"`
+	PartOffsetsFromBase  map[string]int `json:"part_offsets_from_base"`
+}
+
 // ACStructSchema holds the per-field byte offsets from ac_memory_schema.json.
 type ACStructSchema struct {
 	Identifier           IdentifierSchema `json:"identifier"`
 	LoadoutOffsets       map[string]int   `json:"loadout_offsets"`
 	AIPerformanceOffsets map[string]int   `json:"ai_performance_offsets"`
 	OperationsGrid       map[string]int   `json:"operations_grid"`
+	DataBinLayout        *DataBinLayout   `json:"data_bin_layout"`
 }
 
 // SchemaWrapper is the top-level wrapper around ac_memory_schema.json.
@@ -293,6 +303,31 @@ func maybeDecompressZSTD(data []byte) ([]byte, error) {
 	return out, nil
 }
 
+func maybeDecompressZlib(data []byte) ([]byte, error) {
+	// Try zlib decompression for inner layer of DATA.BIN
+	// Zlib magic bytes: 78 01 (default compression), 78 9C (default), 78 DA (best)
+	if len(data) < 2 {
+		return data, nil
+	}
+	if data[0] != 0x78 {
+		return data, nil
+	}
+	fmt.Printf("[FFPL Parser] Attempting zlib decompression (size: %d bytes)...\n", len(data))
+	r, err := zlib.NewReader(bytes.NewReader(data))
+	if err != nil {
+		fmt.Printf("[FFPL Parser] Zlib reader init failed: %v\n", err)
+		return data, nil // Not zlib, return original
+	}
+	defer r.Close()
+	out, err := io.ReadAll(r)
+	if err != nil {
+		fmt.Printf("[FFPL Parser] Zlib decompression failed: %v\n", err)
+		return data, nil // Decompression failed, return original
+	}
+	fmt.Printf("[FFPL Parser] Zlib decompression successful (size: %d -> %d bytes)\n", len(data), len(out))
+	return out, nil
+}
+
 // detectRegion returns "EU", "JP", or "US" based on game ID strings embedded
 // in the decompressed PSP RAM dump.
 // EU binary (ULES00219) embeds both "ULES" and "ULJS" — check ULES first.
@@ -326,6 +361,13 @@ func ParseSDDATARaw(data []byte, schemaBytes []byte) ([]ACLoadout, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decompression error: %w", err)
 	}
+
+	// Try zlib decompression for inner layer of DATA.BIN (post-Kirk decryption)
+	unpacked, err = maybeDecompressZlib(unpacked)
+	if err != nil {
+		return nil, fmt.Errorf("zlib decompression error: %w", err)
+	}
+
 	region := detectRegion(unpacked)
 	fmt.Printf("[FFPL Parser] Detected region: %s\n", region)
 
@@ -346,7 +388,69 @@ func ParseSDDATARaw(data []byte, schemaBytes []byte) ([]ACLoadout, error) {
 	if err := json.Unmarshal(schemaBytes, &schema); err != nil {
 		return nil, fmt.Errorf("schema parse error: %w", err)
 	}
+
+	fmt.Printf("[FFPL Parser] Schema loaded, DataBinLayout present: %v\n", schema.ACStruct.DataBinLayout != nil)
+
+	// Try data_bin_layout extraction for small files (190KB DATA.BIN)
+	if schema.ACStruct.DataBinLayout != nil {
+		fmt.Printf("[FFPL Parser] Attempting data_bin_layout extraction for %d bytes\n", len(unpacked))
+		loadouts, err := extractByDataBinLayout(unpacked, &schema)
+		if err == nil && len(loadouts) > 0 {
+			for i := range loadouts {
+				loadouts[i].Region = region
+			}
+			fmt.Printf("[FFPL Parser] Data bin layout extracted %d AC loadouts.\n", len(loadouts))
+			return loadouts, nil
+		}
+		fmt.Printf("[FFPL Parser] Data bin layout failed, falling back to FORMULA F scan: %v\n", err)
+	} else {
+		fmt.Printf("[FFPL Parser] Data bin layout not available, using FORMULA F scan\n")
+	}
+
 	return extractByFormulaFScan(unpacked, &schema)
+}
+
+func extractByDataBinLayout(data []byte, schema *SchemaWrapper) ([]ACLoadout, error) {
+	layout := schema.ACStruct.DataBinLayout
+	if layout == nil {
+		return nil, fmt.Errorf("data_bin_layout not defined in schema")
+	}
+
+	var extracted []ACLoadout
+
+	for acName, baseOffset := range layout.ACBaseOffsets {
+
+		if baseOffset >= len(data) {
+			continue
+		}
+
+		loadout := ACLoadout{
+			Profile:    acName,
+			PartHashes: make(map[string]uint16),
+		}
+
+		// Extract parts using offsets from base
+		validParts := 0
+		for partName, partOffset := range layout.PartOffsetsFromBase {
+			offset := baseOffset + partOffset
+			if offset < 0 || offset+2 > len(data) {
+				continue
+			}
+
+			partID := binary.LittleEndian.Uint16(data[offset : offset+2])
+			if partID > 0 && partID < maxPartID {
+				loadout.PartHashes[partName] = partID
+				validParts++
+			}
+		}
+
+		// Only add if we extracted some valid parts
+		if validParts >= 3 {
+			extracted = append(extracted, loadout)
+		}
+	}
+
+	return extracted, nil
 }
 
 func extractByFormulaFScan(data []byte, schema *SchemaWrapper) ([]ACLoadout, error) {
