@@ -7,6 +7,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+
+	"github.com/AERProductions/ffpl/backend"
 )
 
 // QRL Explorer API endpoint - public API for QRL 1.0
@@ -223,7 +225,7 @@ func handleDiscordTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sendTestNotification()
+	backend.NotifyDiscordTest()
 	json.NewEncoder(w).Encode(map[string]string{"status": "test notification sent"})
 }
 

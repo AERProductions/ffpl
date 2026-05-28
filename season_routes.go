@@ -7,6 +7,8 @@ import (
 	"log"
 	"net/http"
 	"time"
+
+	"github.com/AERProductions/ffpl/backend"
 )
 
 // registerSeasonRoutes registers season lifecycle endpoints
@@ -110,6 +112,8 @@ func handleSeasonStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	backend.NotifyDiscordSeasonStarted(season.Name, season.Rules)
+
 	log.Printf("[Season] Season %s started at %s", req.SeasonID, now)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"status":     "active",
@@ -184,6 +188,22 @@ func handleSeasonEnd(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"error": "failed to complete season"})
 		return
 	}
+
+	// Discord notification with top 5 standings
+	var top []struct {
+		ACName string
+		Rating float64
+	}
+	for i, s := range standings {
+		if i >= 5 {
+			break
+		}
+		top = append(top, struct {
+			ACName string
+			Rating float64
+		}{ACName: s.ACName, Rating: s.Rating})
+	}
+	backend.NotifyDiscordSeasonEnded(season.Name, top)
 
 	log.Printf("[Season] Season %s ended at %s. Standings: %d pilots, titles awarded: %d", req.SeasonID, now, len(standings), awarded)
 	json.NewEncoder(w).Encode(map[string]interface{}{
