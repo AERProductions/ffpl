@@ -467,12 +467,12 @@ func handleAdminRatingsRecalculate(w http.ResponseWriter, r *http.Request) {
 }
 
 // resetAllRatings sets every ac_loadout back to Glicko-2 starting values.
-func resetAllRatings() {
+func resetAllRatings() error {
 	url := pbLoadoutsBase + "?perPage=500&fields=id"
 	resp, err := pbHTTP.Get(url)
 	if err != nil {
 		log.Printf("[Admin] resetAllRatings: fetch failed: %v", err)
-		return
+		return err
 	}
 	defer resp.Body.Close()
 
@@ -481,7 +481,9 @@ func resetAllRatings() {
 			ID string `json:"id"`
 		} `json:"items"`
 	}
-	json.NewDecoder(resp.Body).Decode(&result)
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return err
+	}
 
 	defaults := map[string]interface{}{
 		"rating":            float64(1500),
@@ -496,6 +498,7 @@ func resetAllRatings() {
 		pbPatch(pbLoadoutsBase+"/"+item.ID, defaults)
 	}
 	log.Printf("[Admin] Reset ratings for %d loadouts", len(result.Items))
+	return nil
 }
 
 // ─── POST /admin/sponsor/apply — create sponsorship application ─────────────

@@ -338,6 +338,9 @@ func allCollections() []collection {
 			Schema: []field{
 				{Name: "name", Type: "text"},
 				{Name: "status", Type: "text"},
+				{Name: "starts_at", Type: "date"},
+				{Name: "ends_at", Type: "date"},
+				{Name: "rules", Type: "text", Options: map[string]interface{}{"max": 5000}},
 				{Name: "reward_part_id", Type: "number", Options: numberOptions{Min: floatPtr(0)}},
 				{Name: "reward_part_region", Type: "text", Options: map[string]interface{}{"max": 4}},
 			},
