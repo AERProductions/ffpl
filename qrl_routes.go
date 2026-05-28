@@ -28,10 +28,38 @@ func qrlHexseed() string {
 
 // registerQRLRoutes registers QRL-related endpoints
 func registerQRLRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/qrl/status", handleQRLStatus)
 	mux.HandleFunc("/api/qrl/balance", handleQRLBalance)
 	mux.HandleFunc("/api/prize-pool/disburse", handlePrizePoolDisburse)
 	mux.HandleFunc("/api/discord/test", handleDiscordTest)
 	mux.HandleFunc("/api/qrl/reconcile", handleQRLReconcile)
+}
+
+// GET /api/qrl/status — returns QRL configuration status (no auth required)
+func handleQRLStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(map[string]string{"error": "GET required"})
+		return
+	}
+
+	wallet := os.Getenv("FFPL_AUTHORITY_WALLET")
+	hexseed := qrlHexseed()
+	network := os.Getenv("QRL_NETWORK_MODE")
+	if network == "" {
+		network = "mainnet"
+	}
+
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"configured":     wallet != "" && hexseed != "",
+		"wallet_set":     wallet != "",
+		"hexseed_set":    hexseed != "",
+		"network_mode":   network,
+		"explorer_api":   qrlExplorerAPI(),
+		"wallet_address": wallet,
+	})
 }
 
 // GET /api/qrl/balance — returns QRL balance for the authority wallet

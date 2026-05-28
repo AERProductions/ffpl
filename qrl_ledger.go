@@ -176,8 +176,7 @@ func processQRLDisbursement(eventID string, recipients map[string]uint64, adminI
 
 	// Check if sufficient balance
 	if authorityBalance < totalDisbursement {
-		log.Printf("[QRL] Insufficient balance: have %d, need %d", authorityBalance, totalDisbursement)
-		return nil // Return error
+		return fmt.Errorf("insufficient authority balance: have %d, need %d Shor", authorityBalance, totalDisbursement)
 	}
 
 	// Process each recipient
@@ -231,7 +230,7 @@ func reconcileQRLBalance(address string) (bool, error) {
 	}
 
 	// Get balance from explorer API
-	explorerAPI := "https://explorer.theqrl.org/api/a/" + address
+	explorerAPI := qrlExplorerAPI() + address
 	resp, err := pbHTTP.Get(explorerAPI)
 	if err != nil {
 		log.Printf("[QRL] Failed to get explorer balance for %s: %v", address, err)

@@ -18,6 +18,7 @@ parse_apollo.go
 backend/
 deploy/
 _scripts/
+!_scripts/setup_pocketbase.go
 re_archive/
 pocketbase/
 commissioners.json
