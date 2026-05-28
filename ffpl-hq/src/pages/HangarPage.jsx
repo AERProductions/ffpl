@@ -5,6 +5,7 @@ import jpPartsDb from '../data/jp_parts_db.json';
 import { TestMatchmaker, ExportColorSave, TileSpectatorWindows, CaptureACPreview } from '../wailsjs/go/main/App.js';
 import { EventsOn, EventsOff } from '../wailsjs/runtime/runtime.js';
 import { useACLoadouts } from '../hooks/useLoadouts.js';
+import { useColorPacks } from '../hooks/useColorPacks.js';
 import { pb } from '../lib/pb.js';
 
 const WEAPON_COLORS = ['BLACK', 'RED', 'YELLOW', 'GREEN', 'BLUE', 'WHITE'];
@@ -13,6 +14,7 @@ const FRAME_COLORS  = ['RED', 'YELLOW', '2', '3', '4', '5', '6', '7', '8', '9', 
 export function HangarPage() {
   const { user, isCommissioner, mode } = useOutletContext();
   const { loadouts, loading, reload: reloadLoadouts } = useACLoadouts();
+  const { owned: ownedPacks, applyPack, reload: reloadPacks } = useColorPacks(user?.id ?? null);
 
   const canEditLoadout = (l) => isCommissioner || (user && user.id === l.user_id);
 
@@ -22,6 +24,7 @@ export function HangarPage() {
   const [matchResult, setMatchResult]  = useState(null);
   const [colorEdits, setColorEdits]    = useState({});
   const [csMsg, setCsMsg]              = useState({});
+  const [selectedPack, setSelectedPack] = useState({}); // loadoutId → packId
   const [acPreviews, setAcPreviews]    = useState({});
   const [previewBusy, setPreviewBusy]  = useState({});
   const [isTiling, setIsTiling]        = useState(false);
@@ -290,6 +293,45 @@ export function HangarPage() {
                         )}
                         <span style={{ fontSize: '0.4rem', color: 'var(--c-slate-black)', marginLeft: 'auto' }}>colour picker = custom BGRA override</span>
                       </div>
+
+                      {/* COLOR PACKS */}
+                      {ownedPacks.length > 0 && (
+                        <div style={{ marginTop: '0.4rem', paddingTop: '0.3rem', borderTop: '1px dashed var(--c-slate-black)' }}>
+                          <div style={{ fontSize: '0.45rem', letterSpacing: '2px', color: 'var(--c-battery-blue)', marginBottom: '0.2rem' }}>COLOR PACKS</div>
+                          <div style={{ display: 'flex', gap: '0.3rem', alignItems: 'center' }}>
+                            <select
+                              style={{ padding: '0.1rem', fontSize: '0.55rem', background: '#0a0a0a', color: 'var(--c-dark-silver)', border: '1px solid var(--c-slate-black)', borderRadius: '2px', flex: 1 }}
+                              value={selectedPack[l.id] || ''}
+                              onChange={e => setSelectedPack(prev => ({ ...prev, [l.id]: e.target.value }))}
+                            >
+                              <option value="">SELECT PACK...</option>
+                              {ownedPacks.map(op => {
+                                const pack = op.expand?.color_pack_id;
+                                return <option key={op.id} value={op.id}>{pack?.name || 'Unnamed Pack'}</option>;
+                              })}
+                            </select>
+                            <button
+                              onClick={async () => {
+                                const op = ownedPacks.find(p => p.id === selectedPack[l.id]);
+                                if (!op) return;
+                                const packData = op.expand?.color_pack_id?.color_data;
+                                if (!packData) return;
+                                try {
+                                  await applyPack(l.id, packData);
+                                  setCsMsg(prev => ({ ...prev, [l.id]: '✓ pack applied' }));
+                                  reloadLoadouts();
+                                } catch {
+                                  setCsMsg(prev => ({ ...prev, [l.id]: '✗ apply failed' }));
+                                }
+                              }}
+                              disabled={!selectedPack[l.id]}
+                              style={{ padding: '0.1rem 0.3rem', fontSize: '0.55rem', cursor: 'pointer', background: 'transparent', border: '1px solid var(--c-battery-blue)', color: 'var(--c-battery-blue)', borderRadius: '2px', letterSpacing: '1px' }}
+                            >
+                              APPLY
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })()}
