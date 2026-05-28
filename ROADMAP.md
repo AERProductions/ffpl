@@ -91,17 +91,15 @@ Outstanding work is split between platform completeness, feature gaps, and ecosy
 
 ### P1 — Core Correctness
 
-**Cooldown & Anti-Padding Enforcement**
-Documented in README (7-day per-matchup cooldown, one active outgoing challenge at a time) but not implemented in `handleQueueMatch`. PocketBase query needed before queuing to check:
-- Whether a challenge between these two pilots ran in the last 7 days
-- Whether the challenger already has an active outgoing challenge
+**Cooldown & Anti-Padding Enforcement** ✅ DONE
+All four rules enforced server-side in `handleQueueMatch` since 2026-05-27: single active outgoing challenge, 7-day cooldown per matchup, daily cap (max 3/24h), and rank gate (±200 pts, configurable via `FFPL_RANK_WINDOW`).
 
-**JP Parts DB — Weapon/Option Slot Names (IDs 387–427)**
-The validator accepts these IDs but `parts_db.json` has no names for them. Affects the HQ parts display for JP-exclusive builds.
+**JP Parts DB — Weapon/Option Slot Names (IDs 387–427)** ✅ DONE
+All 428 entries (0–427) now have names in `parts_db.json`. Cross-region mapping and US raw stats also present.
 
 ### P2 — Platform Expansion
 
-**EU Region (ULES-00219) — COMPLETE**
+**EU Region (ULES-00219) — CALIBRATED, NOT BATTLE-TESTED**
 PAL copy confirmed in-hand. Full calibration run on 2026-05-03 using slot 0 + slot 3 AC TEST PPST diff.
 
 Confirmed via `_scripts/calibrate_eu.go` + `_scripts/validate_eu_teams.go`:
@@ -115,23 +113,17 @@ Confirmed via `_scripts/calibrate_eu.go` + `_scripts/validate_eu_teams.go`:
 
 **Remaining EU work:** End-to-end match run on physical EU ROM to confirm AP monitoring VAs.
 
-**Match History UI**
-Replays are captured and uploaded to PocketBase. There is no page in the HQ app to browse past matches, view round results, or play replay files. Requires a new `MatchHistoryPage` pulling from the `matches` PB collection.
+**Match History UI** ✅ DONE
+`MatchHistoryPage.jsx` wired in `main.jsx`, pulls from `matches` PB collection, shows replay download links.
 
 **Replay Viewer Integration**
-`.dat` PPSSPP replay files are stored in PocketBase. Either:
-- Provide a download link + instructions (load via PPSSPP File menu), or
-- Embed a PPSSPP WebAssembly build for in-browser replay playback (long-term)
+`.dat` PPSSPP replay files stored in PB — currently served as download links only.
+Future: in-browser playback via PPSSPP WebAssembly build (deferred).
 
 ### P3 — Ecosystem
 
-**arch-nexus-web — Full Web Client**
-Currently contains only a save upload flow (`App.jsx`, `decryptSave.js`, `staticData.js`).
-The Wails desktop app has feature parity the web client lacks entirely:
-- Leaderboard with challenge buttons
-- Profile management (challenge mode, vacation, replay visibility)
-- Match history
-Target: parity with `ffpl-hq` for pilots who don't want to install the desktop app.
+**arch-nexus-web — DEPRECATED**
+Superseded by `ffpl-hq/` static build. `_archive/arch-nexus-web/` preserved for reference. The same Vite+React SPA builds both desktop (via Wails) and web (static `dist/`).
 
 **Notification / Webhook System**
 No push mechanism exists for match results. Pilots currently discover outcomes by polling PocketBase directly or checking the leaderboard.
