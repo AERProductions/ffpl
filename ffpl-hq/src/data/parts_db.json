@@ -2986,7 +2986,7 @@
   },
   "141": {
     "id": 141,
-    "name": "B07-VULTURE3",
+    "name": "B06-VULTURE3",
     "manufacturer": "Mirage",
     "part_type": "Boosters",
     "weight": "301",
@@ -2995,13 +2995,9 @@
     "charge_drain": "4050",
     "booster_heat": "4690"
   },
-  "142": {
-    "id": 142,
-    "name": "CR-B88TP2"
-  },
   "143": {
     "id": 143,
-    "name": "B06-GULL2",
+    "name": "B07-GULL2",
     "manufacturer": "Mirage",
     "part_type": "Boosters",
     "weight": "281",
@@ -3302,10 +3298,6 @@
     "emergency_cap": "2000",
     "calorific_value": "3155"
   },
-  "163": {
-    "id": 163,
-    "name": "CR-G96P2"
-  },
   "164": {
     "id": 164,
     "name": "CR-R69",
@@ -3389,10 +3381,6 @@
     "cooling": "10310",
     "forced_cooling": "11510",
     "emergency_consumption": "1986"
-  },
-  "171": {
-    "id": 171,
-    "name": "CR-R94S3"
   },
   "172": {
     "id": 172,

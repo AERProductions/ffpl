@@ -258,13 +258,18 @@ function App() {
             <NavLink to="/hangar" style={({ isActive }) => ({ display: 'block', textDecoration: 'none', ...(isActive ? { borderColor: 'var(--c-ice-blue)', color: 'var(--c-ice-blue)' } : {}) })} className="btn-quantum">HANGAR / ROSTER</NavLink>
             <NavLink to="/calendar" style={({ isActive }) => ({ display: 'block', textDecoration: 'none', ...(isActive ? { borderColor: 'var(--c-ice-blue)', color: 'var(--c-ice-blue)' } : {}) })} className="btn-quantum">CALENDAR</NavLink>
             <NavLink to="/profile" style={({ isActive }) => ({ display: 'block', textDecoration: 'none', ...(isActive ? { borderColor: 'var(--c-ice-blue)', color: 'var(--c-ice-blue)' } : {}) })} className="btn-quantum">MY PROFILE</NavLink>
+            <NavLink to="/match-history" style={({ isActive }) => ({ display: 'block', textDecoration: 'none', ...(isActive ? { borderColor: 'var(--c-ice-blue)', color: 'var(--c-ice-blue)' } : {}) })} className="btn-quantum">MATCH HISTORY</NavLink>
             {(isCommissioner || mode === 'host') && (
-              <NavLink to="/commissioner" style={({ isActive }) => ({ display: 'block', textDecoration: 'none', ...(isActive ? { borderColor: 'var(--c-ice-blue)', color: 'var(--c-ice-blue)' } : {}) })} className="btn-quantum">COMM. HQ</NavLink>
+              <>
+                <NavLink to="/commissioner" style={({ isActive }) => ({ display: 'block', textDecoration: 'none', ...(isActive ? { borderColor: 'var(--c-ice-blue)', color: 'var(--c-ice-blue)' } : {}) })} className="btn-quantum">COMM. HQ</NavLink>
+                <NavLink to="/season-config" style={({ isActive }) => ({ display: 'block', textDecoration: 'none', ...(isActive ? { borderColor: 'var(--c-ice-blue)', color: 'var(--c-ice-blue)' } : {}) })} className="btn-quantum">SEASON CONFIG</NavLink>
+              </>
             )}
             {mode === 'host' && (
               <>
                 <NavLink to="/admin" style={({ isActive }) => ({ display: 'block', textDecoration: 'none', ...(isActive ? { borderColor: 'var(--c-cherry-red)', color: 'var(--c-cherry-red)' } : { color: 'var(--c-cherry-red)', borderColor: 'rgba(220,38,38,0.4)' }) })} className="btn-quantum">HOST HQ</NavLink>
                 <NavLink to="/sponsors" style={({ isActive }) => ({ display: 'block', textDecoration: 'none', ...(isActive ? { borderColor: 'rgba(255,215,0,0.8)', color: 'rgba(255,215,0,0.8)' } : { color: 'rgba(255,215,0,0.6)', borderColor: 'rgba(255,215,0,0.3)' }) })} className="btn-quantum">SPONSORS</NavLink>
+                <NavLink to="/sponsor-dashboard" style={({ isActive }) => ({ display: 'block', textDecoration: 'none', ...(isActive ? { borderColor: 'rgba(255,215,0,0.8)', color: 'rgba(255,215,0,0.8)' } : { color: 'rgba(255,215,0,0.6)', borderColor: 'rgba(255,215,0,0.3)' }) })} className="btn-quantum">SPONSOR DASHBOARD</NavLink>
               </>
             )}
           </div>

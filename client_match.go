@@ -17,6 +17,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/AERProductions/ffpl/backend"
 )
@@ -82,23 +83,43 @@ func handleSubmitClientMatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify the HMAC token.  VerifyClientSubmission also checks the
-	// issued_ppst_sha256 so we can't be replayed with a different save.
-	challAP, defAP, verifyErr := backend.VerifyClientSubmission(
-		sub.MatchID,
-		matchRec.IssuedPPSTSHA256,
-		sub.Token,
-		sub.ResultPPST,
-		matchRec.Region,
-	)
+	// Fetch loadouts and re-derive the issued PPST for HMAC + anticheat verification.
+	challenger, err := backend.FetchLoadout(pbHost(), matchRec.ChallengerLoadout)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("fetch challenger: %v", err)})
+		return
+	}
+	defender, err := backend.FetchLoadout(pbHost(), matchRec.DefenderLoadout)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("fetch defender: %v", err)})
+		return
+	}
+	workspaceRoot, _ := os.Getwd()
+	cfg := backend.DefaultMatchRunConfig(workspaceRoot)
+	cfg.Region = matchRec.Region
+	_, issuedPPST, err := backend.IssueClientMatch(cfg, challenger, defender, sub.MatchID)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("re-derive issued ppst: %v", err)})
+		return
+	}
+
+	msub := backend.MatchSubmission{
+		MatchID:          sub.MatchID,
+		Token:            sub.Token,
+		ResultPPSTBase64: sub.ResultPPST,
+	}
+	winner, challAP, defAP, verifyErr := backend.VerifyClientSubmission(cfg, challenger, defender, msub, issuedPPST)
 	if verifyErr != nil {
-		w.WriteHeader(http.StatusUnauthorized)
+		w.WriteHeader(http.StatusForbidden)
 		json.NewEncoder(w).Encode(map[string]string{"error": verifyErr.Error()})
 		return
 	}
 
 	// Determine the winner from the AP values.
-	winner := backend.WinnerFromAP(challAP, defAP, matchRec.ChallengerLoadout, matchRec.DefenderLoadout)
+	winner = backend.WinnerFromAP(challAP, defAP, matchRec.ChallengerLoadout, matchRec.DefenderLoadout)
 	finalStatus := "completed"
 	if winner == "" {
 		finalStatus = "need_review"
@@ -123,6 +144,9 @@ func handleSubmitClientMatch(w http.ResponseWriter, r *http.Request) {
 		incrementStat(loserID, "losses", 0)
 		updateGlicko2Ratings(winner, loserID, false)
 	}
+
+	// Notify Discord (best-effort, non-blocking).
+	backend.NotifyDiscordMatchResult(pbHost(), sub.MatchID, matchRec.ChallengerLoadout, matchRec.DefenderLoadout, winner)
 
 	// Challenge close-out.
 	if matchRec.ChallengeID != "" {
