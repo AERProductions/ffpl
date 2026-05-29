@@ -180,8 +180,8 @@ planbackup.markdown
 # Game-extracted image assets (copyright — not for public distribution)
 radar_imgs/
 
-# Standalone server entry point (calls private startParseServer() from server.go)
-server_main.go
+# Standalone server entry point (now part of public repo for cross-platform builds)
+# server_main.go — kept in repo for linux/mac standalone builds
 
 # Research / offset documentation (not public — others can RE on their own)
 /data/
