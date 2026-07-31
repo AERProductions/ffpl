@@ -1,6 +1,8 @@
 # Binary assets & game files
 *.bin
 *.iso
+*.cso
+*.pbp
 *.exe
 *.zip
 
@@ -189,3 +191,4 @@ radar_imgs/
 # Compiled frontend build output (generated artifact, not source)
 ffpl-hq/dist-web/
 ffpl-hq/dist/
+
